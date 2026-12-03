@@ -17,12 +17,43 @@ import type { StrategyAST, BrowserPreviewResult, SimulationResult } from '../typ
 export const RUNTIME_DEPRECATION_NOTICE =
   'Phase 1 Mandate: In-browser TypeScript simulation has been permanently deprecated. All simulation math and financial ledger metrics run exclusively on the canonical FunnelScript Python engine (funnelscript simulate or local runtime bridge).';
 
+export function resolveApiBaseUrl(): string {
+  const metaEnv = (import.meta as { env?: Record<string, string | undefined> }).env;
+  const envUrl = metaEnv?.VITE_API_URL;
+  if (envUrl) return envUrl.replace(/\/$/, '');
+  if (typeof window !== 'undefined' && window.location.port !== '5173' && window.location.origin.startsWith('http')) {
+    return window.location.origin;
+  }
+  return 'http://127.0.0.1:8000';
+}
+
+export interface RuntimeHealth {
+  online: boolean;
+  version?: string;
+  capabilities?: string[];
+}
+
+export async function checkRuntimeHealth(baseUrl = resolveApiBaseUrl()): Promise<RuntimeHealth> {
+  try {
+    const resp = await fetch(`${baseUrl}/api/health`);
+    if (!resp.ok) return { online: false };
+    const data = (await resp.json()) as { status?: string; version?: string; capabilities?: string[] };
+    return {
+      online: data.status === 'ok',
+      version: data.version,
+      capabilities: data.capabilities,
+    };
+  } catch {
+    return { online: false };
+  }
+}
+
 /**
  * Client for fetching verified simulation telemetry from the canonical Python engine.
  */
 export async function fetchCanonicalSimulation(
   ast: StrategyAST,
-  apiUrl = 'http://localhost:8000/api/simulate'
+  apiUrl = `${resolveApiBaseUrl()}/api/simulate`
 ): Promise<BrowserPreviewResult> {
   try {
     const response = await fetch(apiUrl, {

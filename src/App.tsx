@@ -13,7 +13,7 @@ import {
 
 import type { StrategyAST, BrowserPreviewResult } from './types';
 import { funnelScriptToGraph } from './lib/transpiler';
-import { runInBrowserSimulation } from './lib/simulator';
+import { fetchCanonicalSimulation, checkRuntimeHealth, type RuntimeHealth } from './lib/simulator';
 import { AudienceNode } from './components/canvas/AudienceNode';
 import { TouchpointNode } from './components/canvas/TouchpointNode';
 import { ConditionalNode } from './components/canvas/ConditionalNode';
@@ -129,6 +129,8 @@ export default function App() {
   const [showControls, setShowControls] = useState(false);
   const [simulationResult, setSimulationResult] = useState<BrowserPreviewResult | null>(null);
   const [canvasModelUnsynced, setCanvasModelUnsynced] = useState(false);
+  const [isRunning, setIsRunning] = useState(false);
+  const [runtimeHealth, setRuntimeHealth] = useState<RuntimeHealth>({ online: false });
 
   const nodeTypes = useMemo(
     () => ({
@@ -139,8 +141,16 @@ export default function App() {
     []
   );
 
-  const runSimulation = useCallback((currentAst: StrategyAST) => {
-    setSimulationResult(runInBrowserSimulation(currentAst, 100, 12345));
+  const runSimulation = useCallback(async (currentAst: StrategyAST) => {
+    setIsRunning(true);
+    try {
+      const health = await checkRuntimeHealth();
+      setRuntimeHealth(health);
+      const res = await fetchCanonicalSimulation(currentAst);
+      setSimulationResult(res);
+    } finally {
+      setIsRunning(false);
+    }
   }, []);
 
   // Initialize the graph and check whether an illustrative preview is supported.
@@ -213,7 +223,18 @@ export default function App() {
             <div className="flex items-center space-x-2">
               <span className="font-bold text-sm tracking-wide text-white">FunnelScript</span>
               <span className="text-[10px] bg-[#211C45] text-[#C8BEFF] px-1.5 py-0.5 rounded border border-[#463C88]">
-                Experimental Studio
+                Studio
+              </span>
+              <span
+                className={`text-[10px] px-1.5 py-0.5 rounded border ${
+                  runtimeHealth.online
+                    ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60'
+                    : 'bg-amber-950/60 text-amber-300 border-amber-700/60'
+                }`}
+              >
+                {runtimeHealth.online
+                  ? `Python Core ${runtimeHealth.version ? `v${runtimeHealth.version}` : 'Connected'}`
+                  : 'Python Core Offline'}
               </span>
             </div>
             <span className="text-[11px] text-slate-400">
@@ -246,11 +267,11 @@ export default function App() {
 
           <button
             onClick={() => runSimulation(ast)}
-            disabled={canvasModelUnsynced}
+            disabled={canvasModelUnsynced || isRunning}
             className="flex items-center space-x-1.5 px-4 py-1.5 rounded bg-brandStrong hover:bg-[#6248E6] text-white font-semibold text-xs transition shadow-lg shadow-[#725CFF]/20 disabled:opacity-50"
           >
             <Play className="w-3.5 h-3.5" />
-            <span>Refresh Illustration</span>
+            <span>{isRunning ? 'Simulating...' : 'Run Simulation'}</span>
           </button>
         </div>
       </header>
